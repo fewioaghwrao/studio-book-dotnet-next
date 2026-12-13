@@ -16,3 +16,10 @@ Frontend/.next/
 **/*.cache
 
 publish-test/
+
+deploy/vps/.env
+deploy/vps/api.env
+**/bin
+**/obj
+**/.vs
+.git

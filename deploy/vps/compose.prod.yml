@@ -1,0 +1,61 @@
+name: studio-book-vps
+
+services:
+  studio-book-db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: studio_book
+      MYSQL_USER: studio_book
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/mysql
+    ports:
+      - "127.0.0.1:13308:3306"
+    networks:
+      - studio-book-private
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  studio-book-api:
+    build:
+      context: ../..
+      dockerfile: Backend/Studiobook_backend/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./api.env
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: "Server=studio-book-db;Port=3306;Database=studio_book;User=studio_book;Password=${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env};"
+    depends_on:
+      studio-book-db:
+        condition: service_healthy
+    networks:
+      studio-book-private:
+      invoice-network:
+        aliases:
+          - studio-book-api
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  db-data:
+
+networks:
+  studio-book-private:
+    driver: bridge
+  invoice-network:
+    external: true
+    name: invoice-management-system-lite_invoice-network
