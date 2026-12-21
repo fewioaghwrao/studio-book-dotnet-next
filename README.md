@@ -40,11 +40,11 @@ Studio Book は、**スタジオの時間貸しを具体例とした「施設・
 |---|---|
 | フロントエンド（Vercel・メイン） | https://studio-book-dotnet-next.vercel.app |
 | フロントエンド（Azure・補助） | https://gray-bush-08e107700.7.azurestaticapps.net |
-| バックエンドAPI | https://studio-book-api-60c4e5850000.herokuapp.com |
-| ヘルスチェック | https://studio-book-api-60c4e5850000.herokuapp.com/health |
-| Swagger UI | https://studio-book-api-60c4e5850000.herokuapp.com/swagger |
+| バックエンドAPI | https://studio-book-api.oybusin.com |
+| ヘルスチェック | https://studio-book-api.oybusin.com/health |
+| Swagger UI（公開環境） | 無効（`ENABLE_SWAGGER=false`） |
 
-※ メインのデモ環境は Vercel 版です。Azure Static Web Apps 版は同じ Next.js フロントエンドを配置した補助のデモ環境で、バックエンドAPIとDBは共通です。メール認証・パスワード再設定メールのリンクや Stripe 決済後の戻り先は Vercel 版を基準にしています。
+※ メインのデモ環境は Vercel 版です。Azure Static Web Apps 版は同じ Next.js フロントエンドを配置した補助のデモ環境です。Vercel 版は VPS の API に切替済みで、Azure 版は接続先の切替・動作確認を進めています。両環境で同じバックエンドAPIとDBを使用する構成です。メール認証・パスワード再設定メールのリンクや Stripe 決済後の戻り先は Vercel 版を基準にしています。
 
 ### デモアカウント
 
@@ -59,18 +59,18 @@ Studio Book は、**スタジオの時間貸しを具体例とした「施設・
 **ヘルスチェック**
 
 ```
-GET https://studio-book-api-60c4e5850000.herokuapp.com/health
+GET https://studio-book-api.oybusin.com/health
 ```
 
-APIサーバーの起動状態を確認できます。Heroku のスリープにより、初回アクセス時にレスポンスが遅延することがあります。
+VPS上のAPIサーバーのヘルスチェック応答を確認できます。正常時は HTTP 200 と Healthy が返ります。
 
-**Swagger UI**
+**Swagger UI（開発環境）**
 
 ```
-https://studio-book-api-60c4e5850000.herokuapp.com/swagger
+http://localhost:5000/swagger
 ```
 
-全APIエンドポイントの仕様確認・動作テストが可能です。認証が必要なエンドポイントでは、ログインAPIでJWTアクセストークンを取得します。
+公開VPSでは `ENABLE_SWAGGER=false` として無効化しています。ローカルのDocker環境など、Swagger UIを有効にした環境でAPI仕様確認・動作テストが可能です。認証が必要なエンドポイントでは、ログインAPIでJWTアクセストークンを取得します。
 Swagger UIからBearerトークンを設定する場合は、Swaggerの認証設定が必要です。
 
 ## モバイル版（別リポジトリ）
@@ -100,7 +100,7 @@ Swagger UIからBearerトークンを設定する場合は、Swaggerの認証設
 - Entity Framework Core Migration によるDBスキーマ管理
 - xUnit / Jest によるバックエンド・フロントエンドテスト
 - GitHub Actions によるCI
-- Vercel（フロントエンド）+ Heroku（API）による分離デプロイ構成
+- Vercel / Azure Static Web Apps（フロントエンド）+ ConoHa VPS（API）による分離デプロイ構成
 
 ---
 
@@ -424,9 +424,11 @@ AIが生成した文章はそのまま投稿されるのではなく、ユーザ
 | GitHub Actions | CI |
 | Vercel | フロントエンドデプロイ（メイン） |
 | Azure Static Web Apps | フロントエンドデプロイ（補助のデモ環境） |
-| Heroku | バックエンドデプロイ |
-| JawsDB MySQL | Heroku上のMySQL |
-| Docker Compose | .NET 10 API・MySQLのローカル実行環境 |
+| ConoHa VPS / Ubuntu | バックエンド・データベースの稼働環境 |
+| Nginx | HTTPS終端・リバースプロキシ |
+| Let's Encrypt / Certbot | TLS証明書管理 |
+| MySQL 8.4 | VPS上のデータベース（Docker） |
+| Docker Compose | .NET 10 API・MySQLの本番・ローカル実行環境 |
 | Swagger | API確認 |
 | Mailtrap | メール送信確認 |
 
@@ -837,12 +839,21 @@ dotnet user-secrets set "Stripe:WebhookSecret" "your-stripe-webhook-secret"
 | ENABLE_SWAGGER | Swagger UIの有効化 |
 | ENABLE_DB_MIGRATION | 起動時Migrationの実行 |
 | ENABLE_DB_SEED | 起動時デモデータ投入 |
+| ReverseProxy:KnownProxy | Forwarded Headersを信頼するNginxのIPアドレス |
+| Stripe:SuccessUrl / Stripe:CancelUrl | Stripe決済後の戻り先 |
+| Batch:Enabled | Webアプリ内の定期バッチの有効化 |
 
 ### Frontend
 
 `Frontend/.env.example` をコピーして `Frontend/.env.local` を作成します。
 
-`NEXT_PUBLIC_API_BASE_URL` は**本番ビルドでは必須**です（未設定の場合は `next build` がエラーで停止します）。本番は Vercel の Environment Variables に設定します。開発・テストで未設定の場合は `https://localhost:7226` を使います。
+`NEXT_PUBLIC_API_BASE_URL` は**本番ビルドでは必須**です（未設定の場合は `next build` がエラーで停止します）。本番は Vercel の Environment Variables、および Azure 版のビルド時環境変数に設定します。開発・テストで未設定の場合は `https://localhost:7226` を使います。
+
+VPSに接続する場合:
+
+```env
+NEXT_PUBLIC_API_BASE_URL=https://studio-book-api.oybusin.com
+```
 
 Docker ComposeでバックエンドAPIを起動する場合:
 
@@ -885,7 +896,7 @@ ASP.NET Core側で認証・ロール別認可を行います。
 - API 呼び出しでは `src/lib/apiFetch.ts` が `Authorization: Bearer` ヘッダーを付けます
 - トークンの有効期限切れなどで 401 が返った場合は、保存済みトークンを削除して未ログイン状態に戻します
 - ログアウトは保存済みトークンの削除で行います（JWT はステートレスのため、サーバー側での失効処理はありません）
-- フロントエンド（Vercel）と API（Heroku）が別ドメインのため、サードパーティ Cookie に依存しない方式を採用しています
+- フロントエンド（Vercel / Azure Static Web Apps）と API（VPS）が別ドメインのため、サードパーティ Cookie に依存しない方式を採用しています
 
 **主なロール:**
 
@@ -989,7 +1000,7 @@ AI自然文検索の利用状況を `AiSearchLogs` に記録します。
 | log_cleanup | AI検索ログ（90日）・監査ログ（1年）を過ぎたものを削除 |
 | token_cleanup | 期限切れ・使用済みから7日を過ぎたメール認証・パスワード再設定トークンを削除 |
 
-Heroku では追加料金なしで動かすため、Web アプリ内で定期実行します（再起動で実行時刻を逃しても、次の確認で実行します）。コマンド `dotnet Studiobook_backend.dll batch run all` でも実行でき、VPS 移行後は cron から呼ぶ想定です。実行状況は `AppSettings` テーブル（`batch:` で始まるキー）で確認できます。
+Web アプリ内の定期実行と、コマンド `dotnet Studiobook_backend.dll batch run all` による実行に対応しています。VPSでは移行時にWebアプリ内の定期バッチを `Batch__Enabled=false` とし、cron等での定期実行を予定しています（自動実行設定・動作確認は別途必要）。実行状況は `AppSettings` テーブル（`batch:` で始まるキー）で確認できます。
 
 ### エラー応答
 
@@ -1089,23 +1100,32 @@ GitHub Actions により、push / pull request 時にテストを実行します
 [Vercel（メイン）] [Azure Static Web Apps（補助）]
         |                  |
         +--------+---------+
+                 | HTTPS
                  v
-   [Heroku ASP.NET Core 10 API]
+     [Nginx / ConoHa VPS]
                  |
                  v
-          [JawsDB MySQL]
+    [ASP.NET Core 10 API / Docker]
+                 |
+                 v
+         [MySQL 8.4 / Docker]
 ```
 
 | 対象 | デプロイ先 |
 |---|---|
 | Frontend | Vercel（メイン）／ Azure Static Web Apps（補助のデモ環境） |
-| Backend | Heroku |
-| Database | JawsDB MySQL |
+| Backend | ConoHa VPS（Ubuntu / Docker Compose / ASP.NET Core 10） |
+| Reverse Proxy | Nginx / HTTPS（Let's Encrypt） |
+| Database | MySQL 8.4（Dockerの永続ボリューム） |
 
-**Heroku へのデプロイ時の注意:**
+**VPS へのデプロイ時の注意:**
 
-- 起動時のDBマイグレーションは、Config Vars で `ENABLE_DB_MIGRATION=true` を設定した場合のみ実行されます。未設定のままスキーマ変更を含むコードをデプロイすると、新しい列を参照するAPIがエラーになります。マイグレーションを含むリリースでは、`ENABLE_DB_MIGRATION=true` を設定するか、[MIGRATION-NOTES.md](MIGRATION-NOTES.md) のSQLを手動で適用してください。
+- 起動時のDBマイグレーションは、環境変数で `ENABLE_DB_MIGRATION=true` を設定した場合のみ実行されます。未設定のままスキーマ変更を含むコードをデプロイすると、新しい列を参照するAPIがエラーになります。マイグレーションを含むリリースでは、`ENABLE_DB_MIGRATION=true` を設定するか、[MIGRATION-NOTES.md](MIGRATION-NOTES.md) のSQLを手動で適用してください。
 - CORS の許可オリジン（`Cors__AllowedOrigins__0`、`Cors__AllowedOrigins__1` …）には、Vercel 版と Azure 版の両方のURLを設定します。メールのリンク先（`Frontend__BaseUrl`）は Vercel 版の1つだけを設定します。
+- VPS用の環境変数は `deploy/vps/.env` と `deploy/vps/api.env` で管理し、Gitには登録しません。
+- 通常運用では `ENABLE_DB_MIGRATION=false`、`ENABLE_DB_SEED=false` とし、データの永続化にはDockerボリュームを使用します。
+- Heroku / JawsDBからの移行では旧DBのデータを引き継がず、VPS側にデモデータを持つ新規DBを作成しています。
+- StripeのWebhookは `https://studio-book-api.oybusin.com/api/stripe/webhook` に設定し、テストモードで使用します。
 
 ---
 
