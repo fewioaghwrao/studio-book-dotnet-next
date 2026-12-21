@@ -14,8 +14,33 @@ using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
 using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.AspNetCore.HttpOverrides;
+using System.Net;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// リバースプロキシ経由のアクセス元IP・HTTPS情報を取得
+var knownProxyAddress =
+    builder.Configuration["ReverseProxy:KnownProxy"];
+
+if (!string.IsNullOrWhiteSpace(knownProxyAddress))
+{
+    if (!IPAddress.TryParse(knownProxyAddress, out var proxyIp))
+    {
+        throw new InvalidOperationException(
+            "ReverseProxy:KnownProxy must be a valid IP address.");
+    }
+
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders =
+            ForwardedHeaders.XForwardedFor |
+            ForwardedHeaders.XForwardedProto;
+
+        options.ForwardLimit = 1;
+        options.KnownProxies.Add(proxyIp);
+    });
+}
 
 // Application 層（ユースケース）/ Infrastructure 層（DB・外部サービス・帳票出力、QuestPDF のフォント登録を含む）の登録
 builder.Services.AddApplication();
@@ -157,6 +182,12 @@ var app = builder.Build();
 
 // 例外ハンドラーは先頭（UseCors より外側）に置く
 app.UseApiExceptionHandling();
+
+// リバースプロキシの転送情報を反映
+if (!string.IsNullOrWhiteSpace(knownProxyAddress))
+{
+    app.UseForwardedHeaders();
+}
 
 var enableSwagger = builder.Configuration.GetValue<bool>("ENABLE_SWAGGER");
 
