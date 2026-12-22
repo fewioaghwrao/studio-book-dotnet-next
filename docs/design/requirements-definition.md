@@ -61,7 +61,7 @@ Studio Bookは、施設の利用可能時間と予約枠を管理する「施設
 - MySQL・Entity Framework Coreによる永続化
 - 管理ログ、AI検索ログ、PDF・CSV出力
 - GitHub ActionsによるCI
-- Vercel（フロントエンド。Azure Static Web Appsは補助のデモ環境）とHerokuによる分離デプロイ
+- Vercel（フロントエンド）とConoHa VPS（ASP.NET Core API・MySQL）による分離デプロイ
 
 ---
 
@@ -631,7 +631,7 @@ Webhook受信
 | AI検索ログ | 90日 |
 | 認証失敗ログ | 90日 |
 
-監査ログとAI検索ログは、1日1回のバッチ（`log_cleanup`）で保持期間を過ぎたものを削除する（詳細設計書15.5）。アプリケーションログはHerokuのログ保持に従う。
+監査ログとAI検索ログは、日次バッチ（`log_cleanup`）で保持期間を過ぎたものを削除する設計とする（詳細設計書15.5）。VPSではWebアプリ内の定期実行を無効化しており、cron等での実行設定と検証が別途必要である。アプリケーションログはDockerの標準出力ログを使用し、ローテーション・正式な保持期間は運用設計で管理する。
 
 ## 13.5 セキュリティ
 
@@ -751,9 +751,10 @@ ASP.NET Core Web API
 
 | 対象 | 配置先 |
 |---|---|
-| Frontend | Vercel（メイン）／Azure Static Web Apps（補助のデモ環境） |
-| Backend | Heroku |
-| Database | JawsDB MySQL |
+| Frontend | Vercel |
+| Backend | ConoHa VPS / Ubuntu / Docker Compose |
+| Reverse Proxy | Nginx / Let's Encrypt（HTTPS） |
+| Database | MySQL 8.4（VPS・Docker永続ボリューム、外部非公開） |
 
 ## 16.4 ローカル構成
 
@@ -790,7 +791,8 @@ GitHub Actionsにより、pushおよびpull request時に以下を実行する�
 - Frontend install
 - Frontend test
 - 必要に応じFrontend build
-- Azure Static Web Apps deploy（補助のデモ環境。メインのVercelはVercel側のGitHub連携でデプロイ）
+
+デプロイはCIと分離する。FrontendはVercel側のGitHub連携、BackendはVPS上のDocker Composeで反映する。
 
 ## 17.3 品質目標
 
@@ -809,7 +811,7 @@ GitHub Actionsにより、pushおよびpull request時に以下を実行する�
 3. 実在する個人情報を登録しない前提とする。
 4. Stripeはテストモードを使用する。
 5. OpenAI APIの利用には利用料金・レート制限・外部障害の影響を受ける。
-6. Vercel、Azure Static Web Apps、Heroku、JawsDBの契約プラン・制限に依存する。
+6. Vercel、ConoHa VPSの契約プラン・リソース制限に依存する。
 7. 外部サービス障害時に一部機能が利用できない場合がある。
 8. 本番商用利用にはセキュリティ、個人情報保護、監視、バックアップ、決済・返金、法務対応の追加検討が必要である。
 
@@ -832,17 +834,9 @@ GitHub Actionsにより、pushおよびpull request時に以下を実行する�
 
 # 20. 現行実装との差異・要確認事項
 
-## 20.1 JWT保存方式
+## 20.1 JWT保存方式（対応済み）
 
-READMEにはHttpOnly Cookie認証と記載されている一方、フロントエンドにはlocalStorageのトークンをAuthorizationヘッダーへ設定する実装が存在する。
-
-正式方式を以下のいずれかに統一する必要がある。
-
-- HttpOnly Cookie
-- Authorization Bearer
-- Bearerを主方式としCookieを互換方式とする
-
-**対応状況：** Authorization Bearer に統一した。FrontendとAPIが別ドメイン（Vercel / Heroku）のため、サードパーティCookieに依存しない方式を採用した。BackendのCookie読み取り・Cookie削除・CORSの`AllowCredentials`は削除済み。
+Authorization Bearer方式に統一した。FrontendはlocalStorageにJWTを保存し、Authorizationヘッダーで送信する。APIはCookieを使用しない。VercelとVPS公開APIは別オリジンのため、サードパーティCookieに依存しない構成とする。CORSの`AllowCredentials`は使用しない。
 
 ## 20.2 Swagger認証
 

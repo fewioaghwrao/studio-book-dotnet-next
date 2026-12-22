@@ -1,7 +1,6 @@
 # Studio Book .NET + Next.js
 
 [![CI Tests](https://github.com/fewioaghwrao/studio-book-dotnet-next/actions/workflows/ci-tests.yml/badge.svg)](https://github.com/fewioaghwrao/studio-book-dotnet-next/actions/workflows/ci-tests.yml)
-[![Azure Static Web Apps](https://github.com/fewioaghwrao/studio-book-dotnet-next/actions/workflows/azure-static-web-apps-gray-bush-08e107700.yml/badge.svg)](https://github.com/fewioaghwrao/studio-book-dotnet-next/actions/workflows/azure-static-web-apps-gray-bush-08e107700.yml)
 
 Studio Book は、**スタジオの時間貸しを具体例とした「施設・時間枠予約管理」Webアプリ**です。**ASP.NET Core Web API + Next.js** により、施設検索から利用日時の指定、予約・決済、施設提供者による予約運営までを扱うフルスタックポートフォリオとして構築しています。
 
@@ -38,13 +37,12 @@ Studio Book は、**スタジオの時間貸しを具体例とした「施設・
 
 | 対象 | URL |
 |---|---|
-| フロントエンド（Vercel・メイン） | https://studio-book-dotnet-next.vercel.app |
-| フロントエンド（Azure・補助） | https://gray-bush-08e107700.7.azurestaticapps.net |
+| フロントエンド（Vercel） | https://studio-book-dotnet-next.vercel.app |
 | バックエンドAPI | https://studio-book-api.oybusin.com |
 | ヘルスチェック | https://studio-book-api.oybusin.com/health |
 | Swagger UI（公開環境） | 無効（`ENABLE_SWAGGER=false`） |
 
-※ メインのデモ環境は Vercel 版です。Azure Static Web Apps 版は同じ Next.js フロントエンドを配置した補助のデモ環境です。Vercel 版は VPS の API に切替済みで、Azure 版は接続先の切替・動作確認を進めています。両環境で同じバックエンドAPIとDBを使用する構成です。メール認証・パスワード再設定メールのリンクや Stripe 決済後の戻り先は Vercel 版を基準にしています。
+※ フロントエンドは Vercel、バックエンドAPIとDBは ConoHa VPS で稼働します。Vercel から VPS の API への切替・動作確認は完了しています。メール認証・パスワード再設定メールのリンクおよび Stripe 決済後の戻り先は Vercel を基準とします。
 
 ### デモアカウント
 
@@ -100,7 +98,7 @@ Swagger UIからBearerトークンを設定する場合は、Swaggerの認証設
 - Entity Framework Core Migration によるDBスキーマ管理
 - xUnit / Jest によるバックエンド・フロントエンドテスト
 - GitHub Actions によるCI
-- Vercel / Azure Static Web Apps（フロントエンド）+ ConoHa VPS（API）による分離デプロイ構成
+- Vercel（フロントエンド）+ ConoHa VPS（API）による分離デプロイ構成
 
 ---
 
@@ -422,8 +420,7 @@ AIが生成した文章はそのまま投稿されるのではなく、ユーザ
 | 技術 | 用途 |
 |---|---|
 | GitHub Actions | CI |
-| Vercel | フロントエンドデプロイ（メイン） |
-| Azure Static Web Apps | フロントエンドデプロイ（補助のデモ環境） |
+| Vercel | フロントエンドデプロイ |
 | ConoHa VPS / Ubuntu | バックエンド・データベースの稼働環境 |
 | Nginx | HTTPS終端・リバースプロキシ |
 | Let's Encrypt / Certbot | TLS証明書管理 |
@@ -523,7 +520,6 @@ studio-book-dotnet-next
 │
 ├─ .github
 │  └─ workflows
-│     ├─ azure-static-web-apps-*.yml
 │     └─ ci-tests.yml
 │
 ├─ docs
@@ -532,8 +528,15 @@ studio-book-dotnet-next
 │  │  ├─ requirements-definition.md
 │  │  ├─ basic-design.md
 │  │  └─ detail-design.md
-│  ├─ diagrams
+│  ├─ diagrams                          # Mermaid / draw.io
+│  ├─ inventory
 │  └─ images
+│
+├─ deploy
+│  └─ vps
+│     ├─ README.md
+│     ├─ compose.prod.yml
+│     └─ api.env.example
 │
 ├─ Backend
 │  ├─ README.md
@@ -560,7 +563,7 @@ studio-book-dotnet-next
 │  │  ├─ Dockerfile
 │  │  ├─ Program.cs
 │  │  ├─ appsettings.json
-│  │  └─ Procfile
+│  │  └─ Procfile                        # VPSでは未使用
 │  │
 │  └─ Studiobook_backend.Tests
 │     ├─ Controllers
@@ -606,7 +609,6 @@ studio-book-dotnet-next
 | GET | /api/home | トップページ用データ取得 |
 | GET | /api/rooms | スタジオ一覧 |
 | GET | /api/rooms/{roomId} | スタジオ詳細 |
-| POST | /api/reservations/confirm | 予約内容確認 |
 | POST | /api/reservations/confirm | 予約条件・料金確認、Stripe Checkout セッション作成 |
 | GET | /api/reservations | 自分の予約一覧 |
 | GET | /api/rooms/{roomId}/reviews/new | レビュー投稿画面用データ取得 |
@@ -847,7 +849,7 @@ dotnet user-secrets set "Stripe:WebhookSecret" "your-stripe-webhook-secret"
 
 `Frontend/.env.example` をコピーして `Frontend/.env.local` を作成します。
 
-`NEXT_PUBLIC_API_BASE_URL` は**本番ビルドでは必須**です（未設定の場合は `next build` がエラーで停止します）。本番は Vercel の Environment Variables、および Azure 版のビルド時環境変数に設定します。開発・テストで未設定の場合は `https://localhost:7226` を使います。
+`NEXT_PUBLIC_API_BASE_URL` は**本番ビルドでは必須**です（未設定の場合は `next build` がエラーで停止します）。公開環境では Vercel の Environment Variables に設定し、変更後は再デプロイします。開発・テストで未設定の場合は `https://localhost:7226` を使います。
 
 VPSに接続する場合:
 
@@ -896,7 +898,7 @@ ASP.NET Core側で認証・ロール別認可を行います。
 - API 呼び出しでは `src/lib/apiFetch.ts` が `Authorization: Bearer` ヘッダーを付けます
 - トークンの有効期限切れなどで 401 が返った場合は、保存済みトークンを削除して未ログイン状態に戻します
 - ログアウトは保存済みトークンの削除で行います（JWT はステートレスのため、サーバー側での失効処理はありません）
-- フロントエンド（Vercel / Azure Static Web Apps）と API（VPS）が別ドメインのため、サードパーティ Cookie に依存しない方式を採用しています
+- フロントエンド（Vercel）と API（VPS）が別ドメインのため、サードパーティ Cookie に依存しない方式を採用しています
 
 **主なロール:**
 
@@ -1075,9 +1077,8 @@ GitHub Actions により、push / pull request 時にテストを実行します
 **主なワークフロー:**
 
 - `.github/workflows/ci-tests.yml`：Backend の build / test、Frontend の install / test
-- `.github/workflows/azure-static-web-apps-*.yml`：補助のデモ環境（Azure Static Web Apps）へのデプロイ
 
-メインのフロントエンド（Vercel）は、Vercel 側の GitHub 連携でデプロイします。
+フロントエンドは Vercel 側の GitHub 連携でデプロイします。バックエンドのVPS反映は手動のDocker Compose運用とし、テストCIとは分離します。
 
 **実行内容の例:**
 
@@ -1088,7 +1089,6 @@ GitHub Actions により、push / pull request 時にテストを実行します
 - .NET 10 SDK / ASP.NET Core 10 Runtime を使用したDockerビルド
 - Frontend install
 - Frontend test
-- Azure Static Web Apps deploy（補助のデモ環境）
 
 ---
 
@@ -1096,36 +1096,37 @@ GitHub Actions により、push / pull request 時にテストを実行します
 
 本アプリは、フロントエンドとバックエンドを分離してデプロイする構成です。
 
-```
-[Vercel（メイン）] [Azure Static Web Apps（補助）]
-        |                  |
-        +--------+---------+
-                 | HTTPS
-                 v
-     [Nginx / ConoHa VPS]
-                 |
-                 v
-    [ASP.NET Core 10 API / Docker]
-                 |
-                 v
-         [MySQL 8.4 / Docker]
+```text
+[利用者ブラウザ]
+   ├─ HTTPS → [Vercel / Next.js]
+   └─ HTTPS / JSON API → [ConoHa VPS / Nginx]
+                              ↓ HTTP :8080（共有Dockerネットワーク）
+                         [ASP.NET Core 10 API]
+                              ↓ EF Core / TCP :3306（専用Dockerネットワーク）
+                         [MySQL 8.4 / 永続ボリューム]
 ```
 
 | 対象 | デプロイ先 |
 |---|---|
-| Frontend | Vercel（メイン）／ Azure Static Web Apps（補助のデモ環境） |
+| Frontend | Vercel |
 | Backend | ConoHa VPS（Ubuntu / Docker Compose / ASP.NET Core 10） |
-| Reverse Proxy | Nginx / HTTPS（Let's Encrypt） |
-| Database | MySQL 8.4（Dockerの永続ボリューム） |
+| Reverse Proxy | 既存共有Nginx / HTTPS（Let's Encrypt / Certbot） |
+| Database | MySQL 8.4（Dockerの永続ボリューム、外部非公開） |
 
 **VPS へのデプロイ時の注意:**
 
-- 起動時のDBマイグレーションは、環境変数で `ENABLE_DB_MIGRATION=true` を設定した場合のみ実行されます。未設定のままスキーマ変更を含むコードをデプロイすると、新しい列を参照するAPIがエラーになります。マイグレーションを含むリリースでは、`ENABLE_DB_MIGRATION=true` を設定するか、[MIGRATION-NOTES.md](MIGRATION-NOTES.md) のSQLを手動で適用してください。
-- CORS の許可オリジン（`Cors__AllowedOrigins__0`、`Cors__AllowedOrigins__1` …）には、Vercel 版と Azure 版の両方のURLを設定します。メールのリンク先（`Frontend__BaseUrl`）は Vercel 版の1つだけを設定します。
-- VPS用の環境変数は `deploy/vps/.env` と `deploy/vps/api.env` で管理し、Gitには登録しません。
-- 通常運用では `ENABLE_DB_MIGRATION=false`、`ENABLE_DB_SEED=false` とし、データの永続化にはDockerボリュームを使用します。
+- 公開API：`https://studio-book-api.oybusin.com`（NginxでTLS終端し、APIの内部8080番へ転送）。
+- フロントエンド：`NEXT_PUBLIC_API_BASE_URL=https://studio-book-api.oybusin.com` をVercelのビルド時環境変数に設定する。
+- `Frontend__BaseUrl` と公開環境のCORS許可オリジンは `https://studio-book-dotnet-next.vercel.app` を基準とする。他のオリジンは必要な開発用途に限り、不要な旧環境の設定は削除する。
+- `ReverseProxy__KnownProxy` には共有Dockerネットワーク上の実際のNginxコンテナIPを指定する。Nginxの再作成時はIPを再確認し、転送されたクライアントIPとHTTPS情報が正しく反映されることを確認する。
+- 秘密情報はVPSの `deploy/vps/.env`、`deploy/vps/api.env` で管理し、Gitに登録しない。通常運用は `ENABLE_DB_MIGRATION=false`、`ENABLE_DB_SEED=false`、`ENABLE_SWAGGER=false`。
+- Stripeはテストモードに限定し、Webhookは `https://studio-book-api.oybusin.com/api/stripe/webhook`（`checkout.session.completed`）。決済後の戻り先はVercelとする。
+- DBのスキーマ変更は事前バックアップ・適用履歴確認のうえ実施し、適用後はMigrationとSeedを無効化します。[MIGRATION-NOTES.md](MIGRATION-NOTES.md) を参照してください。
 - Heroku / JawsDBからの移行では旧DBのデータを引き継がず、VPS側にデモデータを持つ新規DBを作成しています。
-- StripeのWebhookは `https://studio-book-api.oybusin.com/api/stripe/webhook` に設定し、テストモードで使用します。
+- 定期バッチの実装は維持します。公開VPSでは `Batch__Enabled=false` とし、cron等での日次起動は別途設定・検証します。
+
+構成図：[システム構成](docs/diagrams/system-architecture.md) ／ [CI・デプロイ構成](docs/diagrams/cicd-deploy.md)  
+運用手順：[VPS運用手順](deploy/vps/README.md)
 
 ---
 

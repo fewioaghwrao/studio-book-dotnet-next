@@ -31,9 +31,10 @@
 - OpenAI API連携
 - メール送信連携
 - PDF・CSV出力
-- Vercel（フロントエンド。Azure Static Web Appsは補助のデモ環境）
-- Heroku
-- JawsDB MySQL
+- Vercel（フロントエンド）
+- ConoHa VPS / Ubuntu / Docker Compose（バックエンド）
+- Nginx / Let's Encrypt（HTTPS終端）
+- MySQL 8.4（専用コンテナ・永続ボリューム）
 
 ### 1.4 業務モデルの位置付け
 
@@ -51,27 +52,15 @@
 
 ```text
 [利用者ブラウザ]
-        |
-        | HTTPS
-        v
-[Next.js Frontend]
-Vercel（補助：Azure Static Web Apps）
-        |
-        | HTTPS / JSON
-        v
-[ASP.NET Core Web API]
-Heroku
-        |
-        | EF Core
-        v
-[JawsDB MySQL]
-
-[ASP.NET Core Web API]
-   ├─ Stripe Checkout / Webhook
-   ├─ OpenAI API
-   ├─ メール送信サービス
-   └─ QuestPDF
+   ├─ HTTPS → [Vercel / Next.js]
+   └─ HTTPS / JSON API → [ConoHa VPS / Nginx]
+                              ↓ HTTP :8080（共有Dockerネットワーク）
+                         [ASP.NET Core 10 API]
+                              ↓ EF Core / TCP :3306（専用Dockerネットワーク）
+                         [MySQL 8.4 / 永続ボリューム]
 ```
+
+APIはStripe Checkout / Webhook、OpenAI API、Mailtrapと連携し、QuestPDFで帳票を生成する。詳細は[システム構成図](../diagrams/system-architecture.md)を参照する。
 
 ## 2.2 ローカル構成
 
@@ -103,10 +92,11 @@ Docker Compose
 | AI | OpenAI API | 自然文検索、レビュー文補助 |
 | Mail | Mailtrap等 | 認証・再設定メール |
 | PDF | QuestPDF | 売上・帳票PDF |
-| CI | GitHub Actions | ビルド、テスト、デプロイ |
-| Frontend Hosting | Vercel（メイン）／Azure Static Web Apps（補助のデモ環境） | Next.js配信 |
-| Backend Hosting | Heroku | ASP.NET Core API |
-| DB Hosting | JawsDB MySQL | 本番MySQL |
+| CI | GitHub Actions | ビルド、テスト |
+| Frontend Hosting | Vercel | Next.js配信 |
+| Backend Hosting | ConoHa VPS / Docker Compose | ASP.NET Core API |
+| Reverse Proxy | Nginx / Let's Encrypt | HTTPS終端、APIへの転送 |
+| DB Hosting | MySQL 8.4 / Docker | 永続データ保存（非公開） |
 
 ---
 
@@ -1160,6 +1150,8 @@ AI検索の成功・失敗を記録する。
 | Stripe:* | Stripe |
 | OpenAI:* | OpenAI |
 | Cors:AllowedOrigins | CORS |
+| ReverseProxy:KnownProxy | 信頼するNginxコンテナのIP |
+| Batch:Enabled | Webアプリ内の定期バッチ有効化 |
 | ENABLE_SWAGGER | Swagger |
 | ENABLE_DB_MIGRATION | Migration |
 | ENABLE_DB_SEED | Seed |
@@ -1178,15 +1170,26 @@ AI検索の成功・失敗を記録する。
 
 # 24. デプロイ・運用設計
 
-## 24.1 本番
+## 24.1 公開デモ環境
 
 ```text
-Vercel（メイン）／Azure Static Web Apps（補助のデモ環境）
-        ↓
-Heroku API
-        ↓
-JawsDB MySQL
+[利用者ブラウザ]
+   ├─ HTTPS → [Vercel / Next.js]
+   └─ HTTPS / JSON API → [ConoHa VPS / Nginx]
+                              ↓ HTTP :8080（共有Dockerネットワーク）
+                         [ASP.NET Core 10 API]
+                              ↓ EF Core / TCP :3306（専用Dockerネットワーク）
+                         [MySQL 8.4 / 永続ボリューム]
 ```
+
+- 公開API：`https://studio-book-api.oybusin.com`（NginxでTLS終端し、APIの内部8080番へ転送）。
+- フロントエンド：`NEXT_PUBLIC_API_BASE_URL=https://studio-book-api.oybusin.com` をVercelのビルド時環境変数に設定する。
+- `Frontend__BaseUrl` と公開環境のCORS許可オリジンは `https://studio-book-dotnet-next.vercel.app` を基準とする。他のオリジンは必要な開発用途に限り、不要な旧環境の設定は削除する。
+- `ReverseProxy__KnownProxy` には共有Dockerネットワーク上の実際のNginxコンテナIPを指定する。Nginxの再作成時はIPを再確認し、転送されたクライアントIPとHTTPS情報が正しく反映されることを確認する。
+- 秘密情報はVPSの `deploy/vps/.env`、`deploy/vps/api.env` で管理し、Gitに登録しない。通常運用は `ENABLE_DB_MIGRATION=false`、`ENABLE_DB_SEED=false`、`ENABLE_SWAGGER=false`。
+- Stripeはテストモードに限定し、Webhookは `https://studio-book-api.oybusin.com/api/stripe/webhook`（`checkout.session.completed`）。決済後の戻り先はVercelとする。
+
+GitHub Actionsでテストを実行し、FrontendはVercelのGitHub連携、BackendはVPS上のDocker Composeで反映する。詳細は[CI・デプロイ構成図](../diagrams/cicd-deploy.md)を参照する。
 
 ## 24.2 起動処理
 
@@ -1219,6 +1222,11 @@ API開始
 
 - ENABLE_DB_SEEDで制御
 - 本番原則無効
+
+## 24.6 定期バッチ
+
+- Webアプリ内の定期起動は `Batch__Enabled=false` とする。
+- ログ整理と期限切れトークン削除の実装を維持し、cron等からCLIを日次実行する方針とする（設定・動作確認は別途必要）。
 
 ---
 
@@ -1265,7 +1273,8 @@ API開始
 - test
 - frontend install
 - frontend test
-- deploy
+
+デプロイはCIとは分離する（24.1参照）。
 
 ---
 
