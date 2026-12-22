@@ -44,9 +44,8 @@ Next.js App Router・React・TypeScript を使用し、一般ユーザー、ス�
 | Jest | テスト |
 | React Testing Library | ページ / コンポーネントテスト |
 | user-event | ユーザー操作テスト |
-| Vercel | フロントエンドデプロイ（メイン） |
-| Azure Static Web Apps | フロントエンドデプロイ（補助のデモ環境） |
-| GitHub Actions | CI / デプロイ |
+| Vercel | フロントエンドデプロイ |
+| GitHub Actions | CI（テスト） |
 
 ---
 
@@ -250,7 +249,7 @@ NEXT_PUBLIC_API_BASE_URL=https://localhost:7226
 
 予約・決済は、スタジオ詳細画面から予約入力、予約確認、Stripe Checkout へ進む流れです。
 
-![予約・決済フロー](../docs/diagrams/booking-payment-flow.drawio.png)
+[予約・決済フロー（Mermaid）](../docs/diagrams/booking-payment-flow.md)
 
 
 ```
@@ -497,38 +496,24 @@ npm test
 
 GitHub Actions により、push / pull request 時にフロントエンドのテストを実行します。
 
-**主なワークフロー:**
+**ワークフロー:** `.github/workflows/ci-tests.yml`
 
-- `.github/workflows/ci-tests.yml`
-- `.github/workflows/azure-static-web-apps-*.yml`
-
-**主な実行内容:**
-
-```
-npm install
-    ↓
-npm test
-    ↓
-Azure Static Web Apps Deploy（補助のデモ環境）
-```
-
-メインのデプロイ先（Vercel）は、Vercel 側の GitHub 連携でデプロイします。
+主な実行内容：npm install → npm test。フロントエンドのデプロイはVercelのGitHub連携が担当します。
 
 ---
 
 ## デプロイ
 
-Frontend のメインのデプロイ先は Vercel です。Azure Static Web Apps は同じフロントエンドを配置した補助のデモ環境です。
+公開先は Vercel（https://studio-book-dotnet-next.vercel.app）です。
+VercelのEnvironment Variablesに、公開環境のAPI URLを設定します。
 
+```env
+NEXT_PUBLIC_API_BASE_URL=https://studio-book-api.oybusin.com
 ```
-GitHub Repository
-   ├─ Vercel（GitHub 連携）              … メイン
-   └─ GitHub Actions → Azure Static Web Apps … 補助のデモ環境
-```
 
-どちらの環境でも、ビルド時に `NEXT_PUBLIC_API_BASE_URL`（Heroku の API URL）の設定が必要です。
+この値は公開可能なAPIの接続先で、ブラウザから参照されます。認証情報やAPI秘密鍵はこの変数に設定しません。値を変更した場合は再デプロイします。API側はVercelのOriginをCORSで許可し、メール・Stripeの戻り先もVercelに統一します。
 
-バックエンドAPIは Heroku 上の ASP.NET Core Web API を参照します。
+バックエンドAPIはConoHa VPS上のASP.NET Core Web APIを参照します。
 
 ---
 
@@ -594,8 +579,8 @@ NEXT_PUBLIC_API_BASE_URL=https://localhost:7226
 | 画面構成図 | `../docs/diagrams/frontend-page-structure.drawio.png` |
 | ルーティング構成図 | `../docs/diagrams/frontend-routing-structure.drawio.png` |
 | フロントエンドテスト構成図 | `../docs/diagrams/frontend-test-structure.drawio.png` |
-| 予約・決済フロー図 | `../docs/diagrams/booking-payment-flow.drawio.png` |
-| システム構成図 | `../docs/diagrams/system-architecture.drawio.png` |
+| 予約・決済フロー図 | [booking-payment-flow.md](../docs/diagrams/booking-payment-flow.md) |
+| システム構成図 | [system-architecture.md](../docs/diagrams/system-architecture.md) |
 
 ---
 

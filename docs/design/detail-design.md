@@ -204,7 +204,7 @@ Controllerでは`[ApiController]`およびDataAnnotationsによる検証を利�
 | 業務日時 | 予約・休業日の`StartAt`/`EndAt`、料金明細の`SliceStart`/`SliceEnd`、営業時間 | 日本時間の壁時計時刻（オフセットなし。例：`2026-11-06T10:00:00`） |
 | 記録用日時 | `CreatedAtUtc`、`UpdatedAtUtc`、`ExpiresAtUtc`、`UsedAtUtc`、`EmailVerifiedAtUtc`、`AuditLogs.Ts`、`Reviews.HostReplyAt`、`Closures.CreatedAt` | UTC。APIでは末尾に`Z`を付けて返す |
 
-- 「現在」「今日」「今月」の判定は、サーバーのタイムゾーン（HerokuではUTC）に依存させず、`JapanTime.Now/Today/FirstDayOfCurrentMonth`で日本時間（Asia/Tokyo）に変換して行う。`DateTime.Now`/`DateTime.Today`は使用しない。
+- 「現在」「今日」「今月」の判定は、サーバーやコンテナのタイムゾーンに依存させず、`JapanTime.Now/Today/FirstDayOfCurrentMonth`で日本時間（Asia/Tokyo）に変換して行う。`DateTime.Now`/`DateTime.Today`は使用しない。
   - 予約確認：開始日時が日本時間の現在より後であること
   - ホスト・管理者統計：年月未指定時は日本時間の今月
   - 公開スタジオ詳細のカレンダー範囲、PDFの発行日、CSVのファイル名
@@ -1337,8 +1337,8 @@ Role、UserまたはUserRoleが既に存在する場合はSeed全体をスキッ
 
 **実行方法**
 
-- Heroku（追加料金なし）：Web アプリ内の`BatchHostedService`が一定間隔（既定15分）で確認し、日本時間の実行時刻（既定4:00）を過ぎて未実行のジョブを実行する。dynoの再起動などで実行時刻を逃しても、次の確認で取り戻す。
-- コマンド：`dotnet Studiobook_backend.dll batch run <all|ジョブ名>`。Webサーバーは起動せず、終了コードは0（成功・実行中のためスキップ）、1（失敗）、2（引数の誤り）。VPS移行後は`Batch__Enabled=false`にしてcron等から呼ぶ。
+- Web アプリ内の`BatchHostedService`（有効時）：一定間隔（既定15分）で確認し、日本時間の実行時刻（既定4:00）を過ぎて未実行のジョブを実行する。コンテナ再起動などで実行時刻を逃しても、次の確認で取り戻す。
+- コマンド：`dotnet Studiobook_backend.dll batch run <all|ジョブ名>`。Webサーバーは起動せず、終了コードは0（成功・実行中のためスキップ）、1（失敗）、2（引数の誤り）。VPSでは`Batch__Enabled=false`としてWebアプリ内の定期実行を無効化する。cron等によるCLIの日次起動を予定しているが、自動実行設定・動作確認は別途必要である。
 
 **作り**
 
@@ -1346,7 +1346,7 @@ Role、UserまたはUserRoleが既に存在する場合はSeed全体をスキッ
 - ジョブ単位のDBロック（MySQLの`GET_LOCK`、待たずに取得）で、複数台でも同時に実行しない。
 - 削除は既定500件ずつ`SaveChanges`し、1回のトランザクションを短くする。
 - 実行状況は`AppSettings`に保存する（専用テーブルなし。マイグレーション不要）。キーは`batch:{ジョブ名}:last_succeeded_at_utc`、`last_failed_at_utc`、`last_result`（例：`ok:ai_search_logs=3,audit_logs=0`、`failed:InvalidOperationException`）。値は100文字以内のため、エラーの詳細はサーバーログに出す。
-- ジョブが失敗しても例外を外に出さず（Webアプリを止めない）、成功日時を更新しないため次の確認で再実行される。
+- ジョブが失敗しても例外を外に出さず（Webアプリを止めない）、成功日時を更新しないため、HostedServiceが有効な場合は次の確認で再実行される。CLI定期実行の場合の再試行・通知は運用側で設計する。
 
 **設定（`Batch:*`、環境変数では`Batch__Enabled`など）**
 

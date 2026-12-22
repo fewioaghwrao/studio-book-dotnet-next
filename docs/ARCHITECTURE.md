@@ -71,22 +71,25 @@ Studio Book は、以下のような分離構成です。
 
 ## システム構成図
 
-フロントエンドは Vercel（メイン。Azure Static Web Apps は補助のデモ環境）、バックエンドは Heroku、DB は JawsDB MySQL の構成です。
+フロントエンドは Vercel、バックエンドとMySQLは ConoHa VPS に配置します。利用者のブラウザはVercelから画面を取得し、公開APIへHTTPSでアクセスします。
 
-![システム構成図](diagrams/system-architecture.drawio.png)
+[システム構成図（Mermaid）](diagrams/system-architecture.md)
 
 | 項目 | 内容 |
 |---|---|
 | Frontend | Next.js / React / TypeScript |
-| Frontend Hosting | Vercel（メイン）／ Azure Static Web Apps（補助のデモ環境） |
+| Frontend Hosting | Vercel |
 | Backend | ASP.NET Core Web API / C# / .NET 10 |
-| Backend Hosting | Heroku |
-| Database | JawsDB MySQL |
+| Backend Hosting | ConoHa VPS / Ubuntu / Docker Compose |
+| Reverse Proxy | 共有Nginx / Let's Encrypt / Certbot |
+| Database | MySQL 8.4（専用Dockerネットワーク・永続ボリューム） |
 | ORM | Entity Framework Core 9.0.x（MySQL Provider：Pomelo 9.0.0） |
-| Payment | Stripe Checkout / Webhook |
+| Payment | Stripe Checkout / Webhook（テストモード） |
 | AI | OpenAI API |
-| Mail | Mailtrap |
-| CI/CD | GitHub Actions |
+| Mail | Mailtrap Sandbox |
+| CI | GitHub Actions（ビルド・テスト） |
+
+NginxからAPIへは共有Dockerネットワーク経由で通信する。DBの3306番はインターネットへ公開せず、VPSループバックの13308番でSSHトンネル経由の管理接続に限定する。ASP.NET Coreは信頼するNginxからの `X-Forwarded-For` / `X-Forwarded-Proto` を反映する。
 
 ---
 
@@ -268,7 +271,7 @@ Studiobook_backend.Domain                        │
 
 ### ER図
 
-![ER図](diagrams/erd.drawio.png)
+[ER図（Mermaid）](diagrams/erd.md)
 
 ### 主なテーブル
 
@@ -307,7 +310,7 @@ Studiobook_backend.Domain                        │
 
 予約は、スタジオ詳細画面から予約入力、予約確認、Stripe Checkout、Webhookによる予約確定という流れで処理します。
 
-![予約・決済フロー](diagrams/booking-payment-flow.drawio.png)
+[予約・決済フロー（Mermaid）](diagrams/booking-payment-flow.md)
 
 ### 処理の流れ
 
@@ -346,10 +349,10 @@ Stripe Webhook 受信
 主な処理は以下です。
 
 - Stripe Checkout Session の作成
-- 仮予約・料金明細の保存
+- 予約条件・料金情報をPaymentIntentのmetadataに設定（この時点では予約未登録）
 - `checkout.session.completed` の受信
 - Session ID / PaymentIntent ID の確認
-- 予約ステータスの更新
+- 予約可否・金額を再検証し、予約・料金明細を登録（paid）。重複等で登録できない場合は返金
 - 予約一覧への反映
 
 ---
@@ -422,6 +425,8 @@ Stripe決済
 ---
 
 ## 認証・認可
+
+[認証・認可フロー（Mermaid）](diagrams/auth-flow.md)
 
 ログイン成功時に API が JWT を返し、フロントエンドはブラウザの localStorage に保存します。以降の API リクエストでは `Authorization: Bearer <token>` ヘッダーで JWT を送信します（Cookie は使用しません）。
 
@@ -523,47 +528,27 @@ AI検索APIには、連続実行を抑制するために `RateLimiter` を設定
 
 ## CI/CD・デプロイ構成
 
-CI/CD には GitHub Actions を使用しています。
+GitHub ActionsによるCI、VercelのGitHub連携、およびVPSへの手動デプロイを分離しています。
 
-![CI/CD・デプロイ構成](diagrams/cicd-deploy.drawio.png)
+[CI・デプロイ構成図（Mermaid）](diagrams/cicd-deploy.md)
 
 ### CI
 
-push / pull request 時に、バックエンドとフロントエンドのテストを実行します。
-
-```
-GitHub Repository
-  ↓
-GitHub Actions
-  ↓
-Backend Restore / Build / Test
-  ↓
-Frontend Install / Test
-```
+`.github/workflows/ci-tests.yml` により push / pull request 時に .NET 10 のrestore・build・test、フロントエンドのinstall・testを実行します。
 
 ### Frontend Deploy
 
-フロントエンドのメインは Vercel で、Vercel 側の GitHub 連携でデプロイします。補助のデモ環境として、GitHub Actions から Azure Static Web Apps にも同じフロントエンドをデプロイします。
-
-```
-GitHub Repository
-  ├─ Vercel（GitHub 連携）                 … メイン
-  └─ GitHub Actions → Azure Static Web Apps … 補助のデモ環境
-```
+VercelのGitHub連携でデプロイします。ビルド時に `NEXT_PUBLIC_API_BASE_URL=https://studio-book-api.oybusin.com` を設定し、設定変更後は再デプロイします。
 
 ### Backend Deploy
 
-バックエンドは Heroku へデプロイします。
+VPS上で反映するコミットを取得し、必要に応じDBのバックアップ・Migrationを実施します。 `deploy/vps/compose.prod.yml` でAPIをビルド・更新し、Nginx経由の `/health` と主要API、フロントエンドの業務機能を確認します。MySQLのデータは永続ボリュームに保持します。
 
-```
-git push heroku main
-  ↓
-Heroku
-  ↓
-ASP.NET Core Web API
-  ↓
-JawsDB MySQL
-```
+[VPS運用手順](../deploy/vps/README.md)
+
+### バッチ運用
+
+ログ整理（`log_cleanup`）と期限切れトークン削除（`token_cleanup`）はAPIと同じ実装を使用します。VPSでは `Batch__Enabled=false` とし、cron等からCLIを日次で起動する方針です（定期実行設定は未確認）。CIとは独立した運用処理です。
 
 ### 外部サービス連携
 

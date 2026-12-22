@@ -50,8 +50,9 @@ ASP.NET Core Web API・Entity Framework Core・MySQL を使用し、認証・ス
 | EF Core InMemory | テスト用 DB |
 | Swagger | API 仕様確認 |
 | Docker Compose | .NET 10 API・MySQLのローカル実行環境 |
-| Heroku | API デプロイ |
-| JawsDB MySQL | 本番想定 DB |
+| ConoHa VPS / Ubuntu / Docker Compose | API デプロイ |
+| Nginx / Let's Encrypt | HTTPS終端・リバースプロキシ |
+| MySQL 8.4 / Docker永続ボリューム | 公開デモ用 DB |
 
 ---
 
@@ -252,7 +253,7 @@ Backend は用途ごとに Controller を分けています。
 
 ログイン成功時に JWT を発行してレスポンスで返します。フロントエンドはブラウザに保存し、以降の API リクエストでは `Authorization: Bearer <token>` ヘッダーで送信します。API はこのヘッダーだけで認証状態を判定します（Cookie は読み取りません。CORS も `AllowCredentials` を設定していません）。
 
-![認証・認可フロー図](../docs/diagrams/auth-flow.drawio.png)
+[認証・認可フロー図（Mermaid）](../docs/diagrams/auth-flow.md)
 
 ### 主なロール
 
@@ -314,7 +315,7 @@ Entity Framework Core を使用し、`AppDbContext` 経由で MySQL にアクセ
 
 ### ER 図
 
-![ER図](../docs/diagrams/erd.drawio.png)
+[ER図（Mermaid）](../docs/diagrams/erd.md)
 
 ---
 
@@ -322,7 +323,7 @@ Entity Framework Core を使用し、`AppDbContext` 経由で MySQL にアクセ
 
 予約は、予約確認 → 料金計算 → Stripe Checkout → Webhook 受信 → 予約確定の順で処理します。
 
-![予約・決済フロー](../docs/diagrams/booking-payment-flow.drawio.png)
+[予約・決済フロー（Mermaid）](../docs/diagrams/booking-payment-flow.md)
 
 ### 処理の流れ
 
@@ -359,7 +360,7 @@ Webhook 受信
 
 ### バッチ（`Application/Batch`）
 
-1日1回のジョブ（`log_cleanup`：ログ整理、`token_cleanup`：期限切れトークン削除）を、Web アプリ内の `BatchHostedService` が日本時間 4:00 以降に実行します（Heroku で追加料金なし）。手動・cron からは次のコマンドで実行できます（Web サーバーは起動しません）。
+1日1回のジョブ（`log_cleanup`：ログ整理、`token_cleanup`：期限切れトークン削除）は、Webアプリ内の `BatchHostedService` で日本時間4:00以降に定期実行できる設計です。VPSでは `Batch__Enabled=false` とし、cron等による日次実行を予定しています（設定・検証は別途必要）。CLIで同じジョブを実行できます（Webサーバーは起動しません）。
 
 ```bash
 dotnet Studiobook_backend.dll batch run all          # すべて
@@ -495,7 +496,7 @@ APIコンテナの起動時に、設定に応じてEF Core Migrationとデモデ
 * `ENABLE_DB_MIGRATION=true`：Migrationを適用
 * `ENABLE_DB_SEED=true`：デモデータを投入
 
-どちらも未設定の場合は実行されません（Heroku などの本番環境も同じです）。
+どちらも未設定の場合は実行されません（VPSなどの公開環境も同じです）。
 
 そのため、通常のDocker起動では手動の `dotnet ef database update` は不要です。
 
@@ -636,39 +637,30 @@ GitHub Actions により、push / pull request 時に Backend のビルド・テ
 
 ## デプロイ
 
-Backend は Heroku へのデプロイを想定しています。
+BackendはConoHa VPS（Ubuntu）上のDocker Composeで実行します。既存共有Nginxが公開HTTPSを受け、APIコンテナの内部8080番へ転送します。MySQL 8.4は専用コンテナと永続ボリュームを使用し、外部には公開しません。
 
-モノレポの `Backend` ディレクトリだけをHerokuへ送る場合は、次のようにデプロイします。
+- 公開API：`https://studio-book-api.oybusin.com`（NginxでTLS終端し、APIの内部8080番へ転送）。
+- フロントエンド：`NEXT_PUBLIC_API_BASE_URL=https://studio-book-api.oybusin.com` をVercelのビルド時環境変数に設定する。
+- `Frontend__BaseUrl` と公開環境のCORS許可オリジンは `https://studio-book-dotnet-next.vercel.app` を基準とする。他のオリジンは必要な開発用途に限り、不要な旧環境の設定は削除する。
+- `ReverseProxy__KnownProxy` には共有Dockerネットワーク上の実際のNginxコンテナIPを指定する。Nginxの再作成時はIPを再確認し、転送されたクライアントIPとHTTPS情報が正しく反映されることを確認する。
+- 秘密情報はVPSの `deploy/vps/.env`、`deploy/vps/api.env` で管理し、Gitに登録しない。通常運用は `ENABLE_DB_MIGRATION=false`、`ENABLE_DB_SEED=false`、`ENABLE_SWAGGER=false`。
+- Stripeはテストモードに限定し、Webhookは `https://studio-book-api.oybusin.com/api/stripe/webhook`（`checkout.session.completed`）。決済後の戻り先はVercelとする。
 
-```bash
-heroku git:remote -a studio-book-api -r heroku-studio-book-api
-git subtree push --prefix Backend heroku-studio-book-api main
-```
-
-```text
-Backendディレクトリ
-        ↓
-     Heroku
-        ↓
-ASP.NET Core 10 Web API
-        ↓
-  JawsDB MySQL
-```
-
-デプロイ前に、Heroku の Config Vars へフロントエンドの公開 URL を設定してください。
-未設定の場合、API は起動時にエラーで停止します（メール認証やパスワード再設定のリンクが localhost を指す状態での稼働を防ぐため）。
+初期化済みVPSの通常のAPI更新例（反映するコミットを取得済みであること、環境変数とDBの整合性を確認済みであることが前提）：
 
 ```bash
-heroku config:set Frontend__BaseUrl=https://studio-book-dotnet-next.vercel.app -a studio-book-api
+cd /home/deploy/apps/studio-book-dotnet-next/deploy/vps
+docker compose --env-file .env -f compose.prod.yml config --quiet
+docker compose --env-file .env -f compose.prod.yml up -d --build --no-deps studio-book-api
+docker compose --env-file .env -f compose.prod.yml ps
+curl -i https://studio-book-api.oybusin.com/health
 ```
 
-`Frontend__BaseUrl` には URL を1つだけ設定します（メイン：Vercel 版）。補助の Azure 版からも API を呼べるよう、CORS の許可オリジン（`Cors__AllowedOrigins__0`、`Cors__AllowedOrigins__1` …）には両方の URL を設定します。
+`/health` はAPIの応答確認であり、DB接続の正常性まで保証しません。ログイン・DB参照機能・外部連携も別途確認します。
 
-**DBマイグレーション:** 起動時のマイグレーションは `ENABLE_DB_MIGRATION=true` のときだけ実行されます。スキーマ変更を含むリリースでは、デプロイ前に設定するか、`../MIGRATION-NOTES.md` の SQL を手動で適用してください。未適用のままデプロイすると、新しい列を参照する API がエラーになります。
+**DBマイグレーション:** スキーマ変更を含むリリースでは、バックアップと適用履歴を確認のうえ計画的に適用します。詳細は [Migrationメモ](../MIGRATION-NOTES.md) を参照してください。
 
-Herokuのデプロイ方式がBuildpackの場合は、`Studiobook_backend.slnx` と
-`net10.0` のプロジェクトを基にビルドします。Docker Registry方式の場合は、
-Dockerfileの .NET 10 SDK / ASP.NET Core 10 Runtime イメージを使用します。
+詳細手順：[VPS運用手順](../deploy/vps/README.md)
 
 ---
 
@@ -677,12 +669,12 @@ Dockerfileの .NET 10 SDK / ASP.NET Core 10 Runtime イメージを使用しま�
 | 資料 | パス |
 |---|---|
 | アーキテクチャ資料 | `../docs/ARCHITECTURE.md` |
-| システム構成図 | `../docs/diagrams/system-architecture.drawio.png` |
+| システム構成図 | [system-architecture.md](../docs/diagrams/system-architecture.md) |
 | API 構成図 | `../docs/diagrams/backend-api-structure.drawio.png` |
-| 認証・認可フロー図 | `../docs/diagrams/auth-flow.drawio.png` |
+| 認証・認可フロー図 | [auth-flow.md](../docs/diagrams/auth-flow.md) |
 | DB アクセス構成図 | `../docs/diagrams/db-access-structure.drawio.png` |
-| ER 図 | `../docs/diagrams/erd.drawio.png` |
-| 予約・決済フロー図 | `../docs/diagrams/booking-payment-flow.drawio.png` |
+| ER 図 | [erd.md](../docs/diagrams/erd.md) |
+| 予約・決済フロー図 | [booking-payment-flow.md](../docs/diagrams/booking-payment-flow.md) |
 | テスト構成図 | `../docs/diagrams/backend-test-structure.drawio.png` |
 
 ---
